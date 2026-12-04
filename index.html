@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morse Code Card – Interactive PCB Simulator</title>
+<meta name="description" content="Independent educational Morse code trainer inspired by the nux Morse Code Card Pro. Tap, record, play back and practice.">
+<style>
+/* ===== Design tokens (swap under .hc for high contrast) ===== */
+:root{
+  --board:#0b0c0e; --board2:#14161a; --gold:#d4af37; --gold-dim:#8a7222;
+  --silk:#e9e4d2; --dot:#3ddc84; --dash:#ff9f1c; --err:#ff5c5c; --muted:#a8a493;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+.hc{--board:#000; --board2:#000; --gold:#fff; --gold-dim:#fff; --silk:#fff; --dot:#00ff66; --dash:#ffd000; --muted:#fff; --err:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;background:#050607;color:var(--silk);font-family:var(--sans);line-height:1.5;overflow-x:hidden}
+body{min-height:100vh;padding:12px}
+.wrap{max-width:980px;margin:0 auto;display:grid;gap:14px}
+h1,h2{font-family:var(--mono);margin:0;font-weight:600;letter-spacing:.02em}
+h1{font-size:1.25rem;color:var(--gold)} h2{font-size:1rem;color:var(--gold)}
+:focus-visible{outline:3px solid #6cf;outline-offset:2px}
+button,select,input{font:inherit;color:inherit}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* ===== PCB card ===== */
+.pcb{position:relative;border:2px solid var(--gold-dim);border-radius:14px;padding:16px;
+  background:
+   radial-gradient(circle at 12px 12px,#050607 0 5px,var(--gold) 5px 7px,transparent 7px) top left/100% 100% no-repeat,
+   linear-gradient(135deg,var(--board2),var(--board));
+  box-shadow:inset 0 0 0 4px var(--board),inset 0 0 0 5px var(--gold-dim),0 10px 30px #000a;display:grid;gap:12px}
+.pcb::before{content:"";position:absolute;inset:0;border-radius:12px;pointer-events:none;opacity:.07;
+  background:repeating-linear-gradient(90deg,var(--gold) 0 1px,transparent 1px 22px),repeating-linear-gradient(0deg,var(--gold) 0 1px,transparent 1px 22px)}
+.silk{font-family:var(--mono);font-size:.72rem;color:var(--silk);letter-spacing:.08em;text-transform:none}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tree-box{width:100%;position:relative}
+svg{width:100%;height:auto;display:block}
+.edge{stroke-width:2.2;stroke-linecap:round;opacity:.55}
+.edge.dot{stroke:#1d6b43} .edge.dash{stroke:#8a5410}
+.edge.on.dot{stroke:var(--dot);opacity:1;filter:drop-shadow(0 0 4px var(--dot))}
+.edge.on.dash{stroke:var(--dash);opacity:1;filter:drop-shadow(0 0 4px var(--dash))}
+.node circle{fill:#050607;stroke:var(--gold);stroke-width:1.6}
+.node text{fill:var(--silk);font:700 10.5px var(--mono);text-anchor:middle;dominant-baseline:central}
+.node.hint circle{stroke-dasharray:3 2;stroke:#6cf;stroke-width:2.4}
+.node.on.dot circle{fill:var(--dot);stroke:var(--dot);filter:drop-shadow(0 0 6px var(--dot))}
+.node.on.dash circle{fill:var(--dash);stroke:var(--dash);filter:drop-shadow(0 0 6px var(--dash))}
+.node.on text{fill:#000}
+.node.done circle{filter:drop-shadow(0 0 10px #fff)}
+.legend{font:.72rem var(--mono)} .legend .d{color:var(--dot)} .legend .h{color:var(--dash)}
+.root-lbl{fill:var(--gold);font:700 8px var(--mono);text-anchor:middle}
+
+/* ===== LED + readouts ===== */
+.led-wrap{display:flex;align-items:center;gap:10px}
+.cree{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#555,#1b1b1b);border:3px solid var(--gold);transition:background .03s,box-shadow .03s}
+.cree.on{background:radial-gradient(circle at 40% 35%,#fff,#e8f6ff 45%,#9fd8ff);box-shadow:0 0 28px 10px #bfe8ffcc}
+.screen{flex:1;min-width:200px;background:#050607;border:1px solid var(--gold-dim);border-radius:6px;padding:8px 10px;font-family:var(--mono)}
+.screen .code{color:var(--gold);min-height:1.5em;font-size:1.15rem;letter-spacing:.2em}
+.screen .text{font-size:1.2rem;min-height:1.6em;word-break:break-all}
+
+/* ===== Controls ===== */
+.btn{background:var(--board2);border:1.5px solid var(--gold);color:var(--gold);padding:8px 14px;border-radius:8px;cursor:pointer;font-family:var(--mono);font-size:.85rem;min-height:44px}
+.btn:hover{background:#221f10} .btn[aria-pressed="true"]{background:var(--gold);color:#000}
+.btn.dot{border-color:var(--dot);color:var(--dot)} .btn.dash{border-color:var(--dash);color:var(--dash)}
+.key{flex:1 1 220px;min-height:84px;border-radius:50px;border:4px solid var(--gold);cursor:pointer;touch-action:none;user-select:none;
+  background:radial-gradient(circle at 50% 30%,#f3d869,var(--gold) 55%,#7c6416);color:#000;font:700 1rem var(--mono);box-shadow:0 6px 0 #5b4a0e,0 8px 14px #000a;transition:transform .04s,box-shadow .04s}
+.key.down{transform:translateY(5px);box-shadow:0 1px 0 #5b4a0e,0 2px 6px #000a}
+.sw{display:inline-flex;align-items:center;gap:8px;font:.8rem var(--mono);cursor:pointer;min-height:44px}
+.sw input{width:22px;height:22px;accent-color:var(--gold)}
+.slider{display:flex;align-items:center;gap:10px;font:.8rem var(--mono);flex:1 1 240px}
+.slider input{flex:1;accent-color:var(--gold);min-width:100px}
+.panel{border:1px solid var(--gold-dim);border-radius:12px;background:var(--board2);padding:14px;display:grid;gap:10px}
+.panel p{margin:0;font-size:.9rem;color:var(--muted)}
+.target{font:700 1.8rem var(--mono);letter-spacing:.3em}
+.target .ok{color:var(--dot)} .target .cur{color:var(--gold);text-decoration:underline}
+.msg{min-height:1.4em;font:.85rem var(--mono)} .msg.bad{color:var(--err)} .msg.good{color:var(--dot)}
+.shake{animation:sh .3s} @keyframes sh{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+select{background:var(--board2);border:1.5px solid var(--gold);border-radius:8px;padding:8px;min-height:44px}
+footer{border-top:1px solid var(--gold-dim);padding-top:12px;font-size:.82rem;color:var(--muted);display:grid;gap:6px}
+a{color:var(--gold)}
+dialog{max-width:min(560px,92vw);background:var(--board2);color:var(--silk);border:2px solid var(--gold);border-radius:12px;padding:20px}
+dialog::backdrop{background:#000c}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Morse Code Card <span class="silk">// educational simulator</span></h1>
+  <div class="row">
+    <button type="button" class="btn" id="hcBtn" aria-pressed="false">High contrast</button>
+    <button type="button" class="btn" id="aboutBtn">About &amp; credits</button>
+  </div>
+</header>
+
+<main>
+<section class="pcb" aria-labelledby="cardTitle">
+  <h2 id="cardTitle" class="sr">Morse code card</h2>
+  <div class="row" style="justify-content:space-between">
+    <span class="silk">MORSE CARD PRO – SIM REV.A</span>
+    <span class="legend"><span class="d">● right = dot</span> &nbsp; <span class="h">● left = dash</span></span>
+  </div>
+
+  <div class="tree-box"><svg id="tree" role="img" aria-label="Morse code decision tree. Go right for a dot, left for a dash."></svg></div>
+
+  <div class="row">
+    <div class="led-wrap"><div class="cree" id="cree" aria-hidden="true"></div><span class="silk">CREE LED</span></div>
+    <div class="screen">
+      <div class="code" id="codeOut" aria-label="Current dots and dashes"></div>
+      <div class="text" id="textOut" aria-label="Decoded text"></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <button type="button" class="key" id="key" aria-label="Telegraph key. Tap briefly for a dot, hold longer for a dash. Keyboard: Space or Down Arrow.">HOLD / TAP<br><small>Space or ↓</small></button>
+    <div class="row">
+      <button type="button" class="btn dot" id="dotBtn" aria-label="Enter dot">Dot ·</button>
+      <button type="button" class="btn dash" id="dashBtn" aria-label="Enter dash">Dash −</button>
+      <button type="button" class="btn" id="backBtn" aria-label="Backspace: delete last symbol or letter">⌫ Back</button>
+      <button type="button" class="btn" id="clearBtn">Clear</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <label class="slider">Speed <input type="range" id="wpm" min="5" max="25" value="8" aria-describedby="wpmOut"><output id="wpmOut">8 WPM</output></label>
+    <label class="sw"><input type="checkbox" id="sndSw" checked> Sound</label>
+    <label class="sw"><input type="checkbox" id="flashSw" checked> Visual flash</label>
+    <label class="sw"><input type="checkbox" id="numSw"> Numbers</label>
+    <label class="sw">Tone <select id="wave" aria-label="Tone waveform"><option>sine</option><option>square</option></select></label>
+  </div>
+</section>
+
+<div class="wrap" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <section class="panel" aria-labelledby="recT">
+    <h2 id="recT">Record &amp; playback</h2>
+    <p>Press Record, key a message, then Stop. Playback uses the speed slider.</p>
+    <div class="row">
+      <button type="button" class="btn" id="recBtn" aria-pressed="false">● Record</button>
+      <button type="button" class="btn" id="playBtn">▶ Play</button>
+    </div>
+    <div class="silk" id="recCode" style="word-break:break-all">—</div>
+    <div id="recText" style="font-family:var(--mono)"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="quizT">
+    <h2 id="quizT">Practice mode</h2>
+    <p>Key each letter of the target word. Use the hint to light its path on the tree.</p>
+    <div class="target" id="target" aria-live="off">—</div>
+    <div class="row">
+      <button type="button" class="btn" id="quizBtn" aria-pressed="false">Start practice</button>
+      <button type="button" class="btn" id="hintBtn" aria-pressed="false">Show hint</button>
+      <button type="button" class="btn" id="skipBtn">Next word</button>
+    </div>
+    <div class="msg" id="quizMsg" role="status"></div>
+  </section>
+</div>
+</main>
+
+<div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
+
+<footer>
+  <div>Hardware inspiration: <a href="https://nuxgadgets.com" target="_blank" rel="noopener">nux GADGETS</a> (nutronx – Mechatronik Heinzelmann, Germany), creator of the nux Morse Code Card Pro.</div>
+  <div>Independent, non-commercial, educational web simulation. Not affiliated with or endorsed by nux GADGETS.</div>
+  <div>Open source under the MIT License (© 2026 Priyanshu-rajsingh) · <a href="https://github.com/Priyanshu-rajsingh/morse-code-card-sim" target="_blank" rel="noopener">GitHub repository</a></div>
+</footer>
+</div>
+
+<dialog id="about" aria-labelledby="aboutT">
+  <h2 id="aboutT">About &amp; credits</h2>
+  <p><strong>Hardware inspiration.</strong> This page is inspired by the physical <em>nux Morse Code Card Pro</em>, created by <a href="https://nuxgadgets.com" target="_blank" rel="noopener">nux GADGETS</a> (<em>nutronx – Mechatronik Heinzelmann</em>, Germany). Please visit their site for the real hardware.</p>
+  <p><strong>Disclaimer.</strong> This is an independent, non-commercial, open-source web simulation built for educational and accessibility purposes. It is not affiliated with or endorsed by nux GADGETS.</p>
+  <p><strong>License.</strong> MIT License – Copyright © 2026 Priyanshu-rajsingh. Source: <a href="https://github.com/Priyanshu-rajsingh/morse-code-card-sim" target="_blank" rel="noopener">GitHub repository</a>.</p>
+  <button type="button" class="btn" id="aboutClose">Close</button>
+</dialog>
+
+<script>
+"use strict";
+/* ================= Morse table ================= */
+const MORSE = {A:".-",B:"-...",C:"-.-.",D:"-..",E:".",F:"..-.",G:"--.",H:"....",I:"..",J:".---",K:"-.-",L:".-..",M:"--",N:"-.",O:"---",P:".--.",Q:"--.-",R:".-.",S:"...",T:"-",U:"..-",V:"...-",W:".--",X:"-..-",Y:"-.--",Z:"--..",
+ 0:"-----",1:".----",2:"..---",3:"...--",4:"....-",5:".....",6:"-....",7:"--...",8:"---..",9:"----."};
+const DECODE = Object.fromEntries(Object.entries(MORSE).map(([k,v])=>[v,k]));
+const $ = id => document.getElementById(id);
+const S = {buf:"", text:"", unit:150, sound:true, flash:true, numbers:false, pressing:false, t0:0,
+  commitT:null, clearT:null, lastCommit:0, rec:false, recSeq:[], playing:false, playToken:0,
+  quiz:null, hint:false};
+const unit = () => 1200 / $("wpm").value;           // dot length in ms (PARIS standard)
+
+/* ================= Audio (Web Audio API) ================= */
+let ctx, osc, gain;
+function toneOn(){
+  if(!S.sound) return;
+  ctx = ctx || new (window.AudioContext||window.webkitAudioContext)();
+  if(ctx.state==="suspended") ctx.resume();
+  osc = ctx.createOscillator(); gain = ctx.createGain();
+  osc.type = $("wave").value; osc.frequency.value = 1000;
+  gain.gain.setValueAtTime(0, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(0.15, ctx.currentTime + 0.005); // short ramp avoids clicks
+  osc.connect(gain).connect(ctx.destination); osc.start();
+}
+function toneOff(){
+  if(!osc) return;
+  const o=osc,g=gain; osc=null;
+  g.gain.cancelScheduledValues(ctx.currentTime);
+  g.gain.setValueAtTime(g.gain.value, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.008);
+  o.stop(ctx.currentTime + 0.02);
+}
+const led = on => { $("cree").classList.toggle("on", on && S.flash); };
+
+/* ================= Tree (SVG) ================= */
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a={}, p) => { const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); p&&p.appendChild(e); return e; };
+let nodeEls = {}, edgeEls = {};
+
+function buildTree(){
+  const svg = $("tree"); svg.replaceChildren(); nodeEls = {}; edgeEls = {};
+  const set = new Set([""]);
+  Object.entries(MORSE).forEach(([ch,code])=>{
+    if(!S.numbers && /\d/.test(ch)) return;
+    for(let i=1;i<=code.length;i++) set.add(code.slice(0,i));
+  });
+  // In-order traversal: dash (left) subtree, node, dot (right) subtree -> x position
+  const order = [];
+  (function walk(c){ if(!set.has(c)) return; walk(c+"-"); order.push(c); walk(c+"."); })("");
+  const gx = 22, gy = 48, pad = 22, maxD = Math.max(...order.map(c=>c.length));
+  const pos = {}; order.forEach((c,i)=> pos[c] = {x: pad + i*gx, y: pad + 14 + c.length*gy});
+  const W = pad*2 + (order.length-1)*gx, H = pad*2 + 14 + maxD*gy;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const eg = el("g",{},svg), ng = el("g",{},svg);
+  order.forEach(c=>{ if(!c) return; const p=pos[c.slice(0,-1)], q=pos[c], t=c.slice(-1)==="." ? "dot":"dash";
+    edgeEls[c] = el("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,class:"edge "+t},eg); });
+  order.forEach(c=>{
+    const t = c.slice(-1)==="." ? "dot" : "dash", g = el("g",{class:"node "+(c?t:""),transform:`translate(${pos[c].x},${pos[c].y})`},ng);
+    el("circle",{r:c?9:6},g);
+    if(c && DECODE[c]){ const tx=el("text",{},g); tx.textContent = DECODE[c]; }
+    if(!c){ const r=el("text",{class:"root-lbl",y:-12},g); r.textContent="START"; }
+    nodeEls[c]=g;
+  });
+  paint();
+}
+function paint(done){
+  const path = new Set(); for(let i=1;i<=S.buf.length;i++) path.add(S.buf.slice(0,i));
+  const hintCode = (S.hint && S.quiz) ? MORSE[S.quiz.word[S.quiz.i]] : "";
+  for(const c in nodeEls){
+    nodeEls[c].classList.toggle("on", path.has(c) || (c==="" && S.buf.length>0));
+    nodeEls[c].classList.toggle("hint", !!hintCode && c && hintCode.startsWith(c));
+    nodeEls[c].classList.toggle("done", c===done);
+    if(edgeEls[c]) edgeEls[c].classList.toggle("on", path.has(c));
+  }
+  $("codeOut").textContent = S.buf.replace(/\./g,"·").replace(/-/g,"−").split("").join(" ");
+}
+
+/* ================= Input / decode ================= */
+function schedule(){
+  clearTimeout(S.commitT);
+  S.commitT = setTimeout(commit, unit()*4);          // letter gap ≈ 4 units
+}
+function addSymbol(s){
+  if(S.buf.length >= 5) S.buf = "";
+  S.buf += s; clearTimeout(S.clearT); paint(); schedule();
+}
+function commit(){
+  if(!S.buf) return;
+  const ch = DECODE[S.buf] || "?";
+  const now = performance.now();
+  if(S.text && now - S.lastCommit > unit()*12 && !S.text.endsWith(" ")){ S.text += " "; if(S.rec) S.recSeq.push("/"); }
+  S.text += ch; S.lastCommit = now;
+  if(S.rec) S.recSeq.push(S.buf);
+  $("textOut").textContent = S.text;
+  $("live").textContent = ch === "?" ? "Unrecognised code" : `Decoded ${ch}`;
+  const code = S.buf; S.buf = ""; paint(DECODE[code] ? code : null);
+  if(S.rec) showRec(S.recSeq);
+  quizCheck(ch);
+  clearTimeout(S.clearT); S.clearT = setTimeout(()=>paint(), 900);   // smooth reset after pause
+}
+function down(){ if(S.pressing||S.playing) return; S.pressing=true; S.t0=performance.now();
+  clearTimeout(S.commitT); $("key").classList.add("down"); toneOn(); led(true); }
+function up(){ if(!S.pressing) return; S.pressing=false; $("key").classList.remove("down"); toneOff(); led(false);
+  addSymbol(performance.now()-S.t0 < unit()*2 ? "." : "-"); }
+async function manual(s){ if(S.playing||S.pressing) return; clearTimeout(S.commitT);
+  toneOn(); led(true); await sleep(unit()*(s==="."?1:3)); toneOff(); led(false); addSymbol(s); }
+
+/* Backspace: remove last pending symbol first, otherwise last decoded character */
+function undo(){
+  clearTimeout(S.commitT);
+  if(S.buf){ S.buf = S.buf.slice(0,-1); paint(); if(S.buf) schedule(); return; }
+  if(!S.text) return;
+  const gone = S.text.slice(-1); S.text = S.text.slice(0,-1);
+  if(S.rec){ S.recSeq.pop(); showRec(S.recSeq); }
+  $("textOut").textContent = S.text;
+  $("live").textContent = gone===" " ? "Deleted space" : `Deleted ${gone}`;
+}
+$("backBtn").onclick = undo;
+addEventListener("keydown",e=>{ if(e.code!=="Backspace" || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $("about").open) return; e.preventDefault(); undo(); });
+
+/* pointer + keyboard wiring */
+const key = $("key");
+key.addEventListener("pointerdown",e=>{ key.setPointerCapture(e.pointerId); down(); e.preventDefault(); });
+["pointerup","pointercancel"].forEach(t=>key.addEventListener(t,up));
+key.addEventListener("contextmenu",e=>e.preventDefault());
+const isKeyKey = e => e.code==="Space" || e.code==="ArrowDown";
+addEventListener("keydown",e=>{ if(!isKeyKey(e) || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $("about").open) return;
+  e.preventDefault(); if(!e.repeat) down(); });
+addEventListener("keyup",e=>{ if(!isKeyKey(e) || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; e.preventDefault(); up(); });
+$("dotBtn").onclick = ()=>manual("."); $("dashBtn").onclick = ()=>manual("-");
+$("clearBtn").onclick = ()=>{ clearTimeout(S.commitT); S.buf=""; S.text=""; $("textOut").textContent=""; paint(); };
+
+/* ================= Record & playback ================= */
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+function showRec(seq){
+  $("recCode").textContent = seq.length ? seq.map(c=>c==="/"?"/":c).join(" ") : "—";
+  $("recText").textContent = seq.map(c=>c==="/"?" ":(DECODE[c]||"?")).join("");
+}
+$("recBtn").onclick = ()=>{
+  S.rec = !S.rec; $("recBtn").setAttribute("aria-pressed",S.rec); $("recBtn").textContent = S.rec ? "■ Stop" : "● Record";
+  if(S.rec){ commit(); S.recSeq=[]; showRec([]); }
+  else { commit(); $("live").textContent = "Recording stopped"; }
+};
+$("playBtn").onclick = async ()=>{
+  if(S.playing){ S.playToken++; return; }
+  if(S.rec) $("recBtn").click();
+  if(!S.recSeq.length){ $("live").textContent="Nothing recorded yet"; return; }
+  S.playing = true; const tok = ++S.playToken, u = unit(); $("playBtn").textContent = "■ Stop";
+  const live = () => tok === S.playToken;
+  outer: for(const code of S.recSeq){
+    if(code==="/"){ await sleep(u*4); continue; }               // extra word gap
+    for(let i=0;i<code.length;i++){
+      if(!live()) break outer;
+      S.buf = code.slice(0,i+1); paint(); toneOn(); led(true);
+      await sleep(u*(code[i]==="."?1:3)); toneOff(); led(false); await sleep(u);
+    }
+    paint(code); await sleep(u*2); S.buf=""; paint();
+  }
+  toneOff(); led(false); S.buf=""; paint(); S.playing=false; $("playBtn").textContent="▶ Play";
+};
+
+/* ================= Practice mode ================= */
+const WORDS = ["HELP","SOS","CODE","RADIO","MORSE","NUX","SIGNAL","LIGHT","SEND","WAVE"];
+function newWord(){
+  let w; do { w = WORDS[Math.floor(Math.random()*WORDS.length)]; } while(S.quiz && w===S.quiz.word && WORDS.length>1);
+  S.quiz = {word:w, i:0}; drawTarget(); paint();
+  $("live").textContent = `Key the word ${w.split("").join(" ")}`;
+}
+function drawTarget(){
+  const q=S.quiz; $("target").innerHTML = q ? q.word.split("").map((c,i)=>`<span class="${i<q.i?"ok":i===q.i?"cur":""}">${c}</span>`).join("") : "—";
+}
+function quizCheck(ch){
+  const q=S.quiz, m=$("quizMsg"); if(!q) return;
+  m.className="msg";
+  if(ch===q.word[q.i]){
+    q.i++;
+    if(q.i>=q.word.length){ m.textContent=`Well done – you keyed ${q.word}!`; m.classList.add("good");
+      $("live").textContent=m.textContent; drawTarget(); setTimeout(newWord,1800); return; }
+    m.textContent = `Correct. Next letter: ${q.word[q.i]}`; m.classList.add("good");
+  } else {
+    m.textContent = `You keyed ${ch}. Try again for ${q.word[q.i]}.`; m.classList.add("bad");
+    $("target").classList.remove("shake"); void $("target").offsetWidth; $("target").classList.add("shake");
+  }
+  $("live").textContent = m.textContent; drawTarget(); paint();
+}
+$("quizBtn").onclick = ()=>{
+  const on = !S.quiz; $("quizBtn").setAttribute("aria-pressed",on); $("quizBtn").textContent = on ? "Stop practice" : "Start practice";
+  if(on) newWord(); else { S.quiz=null; drawTarget(); $("quizMsg").textContent=""; paint(); }
+};
+$("hintBtn").onclick = ()=>{ S.hint=!S.hint; $("hintBtn").setAttribute("aria-pressed",S.hint); paint(); };
+$("skipBtn").onclick = ()=>{ if(S.quiz) newWord(); };
+
+/* ================= Settings, modal, a11y ================= */
+$("wpm").oninput = e => $("wpmOut").textContent = e.target.value + " WPM";
+$("sndSw").onchange = e => { S.sound = e.target.checked; if(!S.sound) toneOff(); };
+$("flashSw").onchange = e => { S.flash = e.target.checked; if(!S.flash) $("cree").classList.remove("on"); };
+$("numSw").onchange = e => { S.numbers = e.target.checked; S.buf=""; buildTree(); };
+$("hcBtn").onclick = () => { const on = document.body.classList.toggle("hc"); document.documentElement.classList.toggle("hc",on); $("hcBtn").setAttribute("aria-pressed",on); };
+$("aboutBtn").onclick = () => $("about").showModal();
+$("aboutClose").onclick = () => $("about").close();
+$("about").addEventListener("click",e=>{ if(e.target===$("about")) $("about").close(); });
+
+buildTree();
+</script>
+</body>
+</html>
